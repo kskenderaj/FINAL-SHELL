@@ -1,873 +1,776 @@
-# 🐚 Minishell
+# Minishell - Complete Workflow Documentation
 
-A bash-like shell implementation in C, created as part of the 42 curriculum. This project recreates a functional Unix shell with support for command execution, pipes, redirections, environment variables, and signal handling.
+A custom shell implementation in C that mimics bash behavior, built as a 42 school project.
 
-[![42 Project](https://img.shields.io/badge/42-Project-blue)](https://42.fr)
-[![Norminette](https://img.shields.io/badge/Norminette-passing-success)](https://github.com/42School/norminette)
-
-## 📋 Table of Contents
-
-- [Features](#features)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Architecture](#architecture)
-- [Built-in Commands](#built-in-commands)
-- [How It Works](#how-it-works)
-- [Project Structure](#project-structure)
-- [Testing](#testing)
-- [Technical Details](#technical-details)
-- [Contributors](#contributors)
+## Table of Contents
+1. [Project Overview](#project-overview)
+2. [Architecture](#architecture)
+3. [Workflow](#workflow)
+4. [Key Components](#key-components)
+5. [Evaluation Guide](#evaluation-guide)
 
 ---
 
-## ✨ Features
+## Project Overview
 
-### Mandatory Features
-- ✅ Display a prompt and wait for user input
-- ✅ Command history (using readline)
-- ✅ Execute commands with absolute/relative paths or from PATH
-- ✅ Handle single `'` and double `"` quotes
-- ✅ Input redirection `<`
-- ✅ Output redirection `>`
-- ✅ Heredoc `<<`
-- ✅ Append redirection `>>`
-- ✅ Pipes `|` (multiple pipes supported)
-- ✅ Environment variable expansion `$VAR`
-- ✅ Exit status expansion `$?`
-- ✅ Signal handling:
-  - `Ctrl+C`: Display new prompt (doesn't quit)
-  - `Ctrl+D`: Exit shell gracefully
-  - `Ctrl+\`: Ignored in interactive mode
-- ✅ Built-in commands:
-  - `echo` with `-n` option
-  - `cd` (relative or absolute path)
-  - `pwd` (no options)
-  - `export` (no options)
-  - `unset` (no options)
-  - `env` (no options)
-  - `exit` (with optional exit code)
-
-### Bonus Features
-- ✅ Multiple pipes (unlimited)
-- ✅ SHLVL tracking
-- ✅ Heredoc with expansion control (quoted vs unquoted delimiter)
-- ✅ Advanced quote parsing
-- ✅ Comprehensive error handling
+Minishell is a simplified bash-like shell that handles:
+- **Command execution** (built-ins and external programs)
+- **Pipelines** (`|`)
+- **Redirections** (`<`, `>`, `>>`, `<<`)
+- **Environment variables** and expansion
+- **Signal handling** (Ctrl+C, Ctrl+D, Ctrl+\)
+- **Quote parsing** (single and double quotes)
+- **Memory management** via custom garbage collector
 
 ---
 
-## 🚀 Installation
+## Architecture
 
-### Prerequisites
-
-- GCC compiler
-- GNU Readline library
-- Make
-
-### macOS Installation
-
-```bash
-# Install readline (if not already installed)
-brew install readline
-
-# Clone the repository
-git clone https://github.com/kskenderaj/MinishellMergingPhase.git
-cd MinishellMergingPhase
-
-# Build the project
-make
-
-# Run minishell
-./minishell
 ```
-
-### Linux Installation
-
-```bash
-# Install readline development library
-sudo apt-get install libreadline-dev  # Debian/Ubuntu
-# or
-sudo yum install readline-devel       # RedHat/CentOS
-
-# Clone and build
-git clone https://github.com/kskenderaj/MinishellMergingPhase.git
-cd MinishellMergingPhase
-make
-./minishell
+minishell/
+├── main/                    # Entry point and main loop
+├── src/
+│   ├── parsing/            # Lexing and parsing
+│   │   ├── lexing/         # Tokenization
+│   │   └── command/        # Token to command conversion
+│   └── execution/          # Command execution
+│       └── executor_part/  # Built-ins, pipelines, redirections
+├── Garbage_Collector/      # Memory management system
+└── include/                # Headers and libft
 ```
 
 ---
 
-## 💻 Usage
+## Workflow
 
-### Basic Commands
+### 1. **Initialization** (`main/main.c`)
 
-```bash
-# Start the shell
-./minishell
-
-# Run simple commands
-minishell> ls -la
-minishell> echo "Hello, World!"
-minishell> pwd
-
-# Navigate directories
-minishell> cd /tmp
-minishell> cd ..
-minishell> cd ~
+```c
+int main(int argc, char **argv, char **envp)
 ```
 
-### Redirections
+**What happens:**
+- Initialize garbage collector via `gc_init()`
+- Set up environment variables from `envp` using `init_environment()`
+- Increment `SHLVL` to track shell depth
+- Configure signal handlers with `set_signals_parent()`
+- Enter main loop
+
+**Why it matters:** This sets up the foundation - memory management, environment, and signal handling must work before processing commands.
+
+---
+
+### 2. **Main Loop** (`main/main_loop.c`)
+
+```c
+int main_loop(t_env_list *env, t_shell_state *shell)
+```
+
+**The cycle:**
+```
+Display prompt → Read input → Process → Execute → Repeat
+```
+
+**Interactive mode:**
+- Uses `readline()` for input with history
+- Displays prompt: `minishell$ `
+- Handles EOF (Ctrl+D) gracefully
+
+**Non-interactive mode:**
+- Reads from stdin line by line
+- No prompt displayed
+- For piping commands: `echo "ls" | ./minishell`
+
+---
+
+### 3. **Input Processing** (`main/input_processing.c`)
+
+#### Stage 1: Lexical Analysis (Tokenization)
+
+**File:** `src/parsing/lexing/tokenize.c`
+
+**Input:** `echo "hello world" > file.txt`
+
+**Process:**
+```c
+int tokenize(t_token_list *lst, char *input, t_shell_state *shell)
+```
+
+Breaks input into tokens:
+```
+TK_WORD:     "echo"
+TK_WORD:     "hello world"  (quotes removed but stored in segments)
+TK_OUTFILE:  ">"
+TK_WORD:     "file.txt"
+```
+
+**Key functions:**
+- `handle_word()` - Regular words
+- `handle_quoted_word()` - Quoted strings
+- `handle_redir_token()` - Redirection operators
+- `handle_pipe_token()` - Pipe operator
+
+**Quote handling:**
+- Single quotes: No expansion (`'$USER'` stays literal)
+- Double quotes: Variable expansion (`"$USER"` expands to username)
+- Stored as segments with type (`SEG_SING`, `SEG_DOU`, `SEG_NO`)
+
+---
+
+#### Stage 2: Syntax Validation
+
+**File:** `src/parsing/lexing/token_check.c`
+
+**Checks:**
+- Pipes at start/end: `| ls` ❌
+- Multiple pipes: `ls || cat` ❌
+- Redirections without filename: `ls >` ❌
+- Unmatched quotes: `echo "hello` ❌
+
+```c
+int validate_pipe_syntax(t_token_list *toklst)
+```
+
+---
+
+#### Stage 3: Variable Expansion
+
+**File:** `src/parsing/command/expand_env.c`
+
+**Input:** `echo $USER works in $PWD`
+
+**Process:**
+```c
+char *expand_or_not(t_expand_ctx *ctx, int last_status, t_shell_state *shell)
+```
+
+**Expansion rules:**
+- `$VAR` → Environment variable value
+- `$?` → Last exit status
+- `$$` → Process ID
+- In single quotes: No expansion
+- In double quotes: Expand variables
+
+**Example:**
+```bash
+$ USER=john
+$ echo '$USER'    # Output: $USER
+$ echo "$USER"    # Output: john
+$ echo $USER      # Output: john
+```
+
+---
+
+#### Stage 4: Command Building
+
+**File:** `src/parsing/command/token_to_cmd.c`
+
+**Converts tokens to command structures:**
+
+```c
+typedef struct s_cmd_node {
+    char            **cmd;          // Command and arguments
+    t_file_list     *files;         // Redirections
+    t_env_list      *env;           // Local environment variables
+    struct s_cmd_node *next;        // Next command in pipeline
+} t_cmd_node;
+```
+
+**Process:**
+- Collect command arguments
+- Separate redirections into `t_file_list`
+- Handle environment assignments: `VAR=value cmd`
+- Build linked list for pipelines
+
+**Example command:** `ls -la > out.txt | grep "file"`
+
+Creates two `t_cmd_node` structures:
+1. `cmd: ["ls", "-la"]`, `files: [OUTFILE: "out.txt"]`
+2. `cmd: ["grep", "file"]`, `files: []`
+
+---
+
+### 4. **Heredoc Processing** (`src/parsing/command/read_heredoc.c`)
+
+**What are heredocs?**
+```bash
+cat << EOF
+Line 1
+Line 2
+EOF
+```
+
+**Processing flow:**
+
+```c
+char *read_heredoc_content(char *delimiter, t_shell_state *shell)
+```
+
+1. **Read input** line by line until delimiter
+2. **Expand variables** (unless delimiter is quoted)
+3. **Store content** in memory
+4. **Signal handling** - Ctrl+C interrupts heredoc
+
+**Delimiter quoting:**
+```bash
+<< EOF      # Variables expand
+<< 'EOF'    # Variables don't expand (quoted)
+```
+
+**Files involved:**
+- `read_heredoc.c` - Main reading logic
+- `heredoc_utils.c` - Quote detection
+- `exec_external_handler1.c` - Expansion
+
+---
+
+### 5. **Command Execution**
+
+#### A. Single Command (`main/single_cmd.c`)
+
+**Built-in commands** (executed in parent process):
+- `cd` - Change directory
+- `export` - Set environment variables
+- `unset` - Remove environment variables
+- `exit` - Exit shell
+
+**Why in parent?** These commands modify shell state.
+
+**Process:**
+```c
+int handle_single_command(t_cmd_node *cmd, t_env_list *env, t_shell_state *shell)
+```
+
+1. Set up redirections (`single_cmd_setup.c`)
+2. Execute built-in OR fork for external command
+3. Restore file descriptors
+
+**Example: `export VAR=value`**
+- No fork needed
+- Modifies environment directly
+- Updates `t_env_list`
+
+---
+
+#### B. Pipeline Execution (`main/pipeline.c`)
+
+**File:** `src/execution/executor_part/exec_pipeline_helpers.c`
+
+**Command:** `ls | grep txt | wc -l`
+
+**Process:**
+```c
+int exec_pipeline(t_cmd_list *cmdlst, char **envp, t_shell_state *shell)
+```
+
+**Steps:**
+
+1. **Create pipes** (n-1 pipes for n commands)
+```c
+int **pipes = allocate_pipes(ncmds, shell);
+if (create_pipes(pipes, ncmds, shell) != 0)
+    return (1);
+```
+
+2. **Fork children** for each command
+```c
+pid_t pids[3];  // For 3 commands
+```
+
+3. **Set up I/O for each child:**
+   - First command: stdin → read end of pipe 0
+   - Middle command: pipe 0 read → pipe 1 write
+   - Last command: pipe n-1 read → stdout
+
+4. **Execute commands** in children
+5. **Close all pipes** in parent
+6. **Wait for all children**
+```c
+int status = wait_children(pids, ncmds, shell);
+```
+
+**Pipe diagram:**
+```
+ls → [pipe0] → grep → [pipe1] → wc
+```
+
+---
+
+#### C. Redirections (`src/execution/executor_part/exec_redirections.c`)
+
+**Types:**
+
+| Operator | Type | Behavior |
+|----------|------|----------|
+| `<` | Input | Read from file |
+| `>` | Output | Truncate and write |
+| `>>` | Append | Append to file |
+| `<<` | Heredoc | Read from inline input |
+
+**Priority rule:** Last redirection wins
+```bash
+ls > out1.txt > out2.txt  # Only writes to out2.txt
+```
+
+**Implementation:**
+```c
+int setup_redirections(char **args, int *in_fd, int *out_fd, t_shell_state *shell)
+```
+
+**Process:**
+1. Scan through command arguments
+2. Find redirection operators
+3. Open files with appropriate flags
+4. Store file descriptors
+5. Remove redirection tokens from args
+
+**Error handling:**
+- File doesn't exist: `No such file or directory`
+- Permission denied: `Permission denied`
+- Invalid syntax: `syntax error near token 'newline'`
+
+---
+
+#### D. Built-in Commands
+
+**1. `echo` (`exec_echo.c`)**
+```bash
+echo [-n] [string ...]
+```
+- `-n`: No trailing newline
+- Handles multiple `-n` flags
+
+**2. `cd` (`exec_builtins1.c`)**
+```bash
+cd [directory]
+```
+- No args → Go to `$HOME`
+- `-` → Go to `$OLDPWD`
+- Updates `PWD` and `OLDPWD`
+
+**3. `pwd` (`exec_builtins.c`)**
+```bash
+pwd
+```
+- Prints current working directory
+- Uses `getcwd()`
+
+**4. `export` (`exec_builtins2.c`)**
+```bash
+export [VAR[=value] ...]
+```
+- No args → Print all exported variables
+- With `=` → Set variable
+- Without `=` → Mark for export
+- Validates identifier names
+
+**5. `unset` (`exec_builtins4.c`)**
+```bash
+unset [VAR ...]
+```
+- Removes variables from environment
+- Multiple variables supported
+
+**6. `env` (`exec_builtins5.c`)**
+```bash
+env
+```
+- Prints all environment variables
+- Format: `KEY=value`
+
+**7. `exit` (`exec_builtins3.c`)**
+```bash
+exit [n]
+```
+- Exit with status code
+- Validates numeric argument
+- Too many args → Error
+
+---
+
+#### E. External Commands (`exec_external_handler.c`)
+
+**Command:** `ls -la`
+
+**Process:**
+```c
+void exec_external(char **args, char **envp, t_shell_state *shell)
+```
+
+**Steps:**
+
+1. **Find executable** (`exec_path.c`)
+```c
+char *find_in_path(char *cmd, t_shell_state *shell)
+```
+   - If path contains `/`: Use directly
+   - Otherwise: Search in `$PATH` directories
+
+2. **Check permissions**
+```c
+static int check_exec_errors(char **args, char *exec_path, t_shell_state *shell)
+```
+   - File exists? (`F_OK`)
+   - Executable? (`X_OK`)
+
+3. **Execute with `execve()`**
+```c
+execve(exec_path, args, envp);
+```
+
+**Exit codes:**
+- `127`: Command not found
+- `126`: Permission denied
+- `130`: Interrupted by signal (Ctrl+C)
+
+---
+
+### 6. **Signal Handling** (`src/execution/executor_part/signals.c`)
+
+**Global variable:**
+```c
+volatile sig_atomic_t g_signal_status = 0;
+```
+
+**Signal handlers:**
+
+1. **Parent (interactive mode):**
+```c
+void parent_sigint_handler(int signo)
+```
+- Ctrl+C → New prompt line
+- Ctrl+D → Exit shell
+- Ctrl+\ → Ignored
+
+2. **Child processes:**
+```c
+void sigint_exit(int sig)
+```
+- Ctrl+C → Exit with status 130
+- Inherits signal from parent
+
+3. **Heredoc mode:**
+```c
+void heredoc_sigint_handler(int sig)
+```
+- Ctrl+C → Cancel heredoc input
+- Sets `g_signal_status = 130`
+
+**Files:**
+- `signals.c` - Main handlers
+- `signals2.c` - Setup functions
+
+---
+
+### 7. **Garbage Collection** (`Garbage_Collector/`)
+
+**Purpose:** Automatic memory management to prevent leaks.
+
+**Structure:**
+```c
+typedef struct s_gc_node {
+    void              *ptr;      // Pointer to allocated memory
+    t_gc_type         type;      // GC_MEM, GC_FD, GC_PID
+    struct s_gc_node  *next;
+} t_gc_node;
+
+typedef struct s_gc {
+    t_gc_node  *head;
+    t_gc_node  *persistent_head;  // Not freed on gc_clear()
+    size_t     count;
+} t_gc;
+```
+
+**Key functions:**
+
+1. **Initialization:**
+```c
+t_gc *gc_init(void)  // Create garbage collector
+```
+
+2. **Allocation:**
+```c
+void *gc_malloc(t_gc *gc, size_t size)         // Track memory
+char *gc_strdup(t_gc *gc, const char *s)       // Track string
+int gc_open(t_gc *gc, const char *path, ...)   // Track file descriptor
+```
+
+3. **Cleanup:**
+```c
+void gc_clear(t_gc *gc)      // Free temporary allocations
+void gc_cleanup(t_gc *gc)    // Free everything and destroy
+```
+
+**Lifecycle:**
+- `gc_malloc()` → Add to linked list
+- `gc_clear()` → Free temporary nodes (after each command)
+- `gc_cleanup()` → Free all nodes (on exit)
+
+**Why it's important:**
+- No manual `free()` calls needed
+- Prevents leaks in error cases
+- Simplifies memory management
+- Tracks file descriptors too
+
+**Files:**
+- `garbage_collector.c` - Core functions
+- `garbage_collector_utils.c` - String utilities
+- `garbage_collector_parser.c` - Parser-specific allocations
+
+---
+
+## Key Components
+
+### Environment Variables (`main/env_utils.c`)
+
+**Structure:**
+```c
+typedef struct s_env_node {
+    char              *key;
+    char              *value;
+    struct s_env_node *next;
+} t_env_node;
+
+typedef struct s_env_list {
+    t_env_node *head;
+    t_env_node *tail;
+    size_t     size;
+    pid_t      *pid;
+} t_env_list;
+```
+
+**Functions:**
+- `env_list_to_array()` - Convert list to `char **` for `execve()`
+- `merge_env_arrays()` - Merge local and global environment
+
+---
+
+### Token Types (`include/parser.h`)
+
+```c
+typedef enum e_toktype {
+    TK_WORD,       // Regular word/command
+    TK_BUILTIN,    // Built-in command
+    S_QUOTES,      // Single-quoted string
+    D_QUOTES,      // Double-quoted string
+    TK_INFILE,     // < operator
+    TK_OUTFILE,    // > operator
+    TK_HEREDOC,    // << operator
+    TK_APPEND,     // >> operator
+    TK_PIPE,       // | operator
+} t_toktype;
+```
+
+---
+
+### Shell State (`include/executor.h`)
+
+```c
+typedef struct s_shell_state {
+    char            *exported_vars[MAX_EXPORTED];
+    int             exported_count;
+    int             last_status;        // Exit code of last command
+    t_env_list      *env;               // Environment variables
+    int             is_interactive;     // Terminal vs pipe input
+    char            **current_envp;
+    char            *current_line;      // Current input line
+    t_gc            *gc;                // Garbage collector
+} t_shell_state;
+```
+
+---
+
+## Evaluation Guide
+
+### What to Say During Evaluation
+
+#### 1. **Project Overview**
+> "Minishell is a simplified shell that mimics bash. It reads commands, parses them into tokens, expands variables, and executes them with proper handling of pipes, redirections, and signals."
+
+#### 2. **Main Workflow**
+> "The workflow has 7 main stages:
+> 1. **Initialize** - Set up garbage collector, environment, signals
+> 2. **Read input** - Use readline or stdin
+> 3. **Tokenize** - Break input into tokens (words, operators)
+> 4. **Parse** - Convert tokens to command structures
+> 5. **Expand** - Replace variables with values
+> 6. **Execute** - Run built-ins or fork for external commands
+> 7. **Cleanup** - Free temporary memory, repeat"
+
+#### 3. **Parsing Explanation**
+> "We parse in three steps:
+> 1. **Lexing** - Tokenize the input string
+> 2. **Syntax checking** - Validate pipe and redirection syntax
+> 3. **Command building** - Create command nodes with arguments and redirections
+>
+> Quotes are handled specially - single quotes prevent expansion, double quotes allow it."
+
+#### 4. **Variable Expansion**
+> "We expand `$VAR` to its value, `$?` to the last exit code, and `$$` to the process ID. This happens after tokenization but before execution. Single-quoted strings are protected from expansion."
+
+#### 5. **Execution Strategy**
+> "Built-ins like `cd`, `export`, and `exit` run in the parent process because they need to modify shell state. External commands fork a child process. Pipelines create multiple children connected by pipes."
+
+#### 6. **Pipeline Handling**
+> "For `cmd1 | cmd2 | cmd3`:
+> 1. Create 2 pipes (n-1 for n commands)
+> 2. Fork 3 children
+> 3. Connect cmd1 stdout → pipe1 write
+> 4. Connect pipe1 read → cmd2 stdin, cmd2 stdout → pipe2 write
+> 5. Connect pipe2 read → cmd3 stdin
+> 6. Parent closes all pipes and waits"
+
+#### 7. **Signal Handling**
+> "We have three signal modes:
+> - **Interactive**: Ctrl+C displays new prompt
+> - **Child process**: Ctrl+C terminates with exit 130
+> - **Heredoc**: Ctrl+C cancels heredoc input
+>
+> We use a global variable `g_signal_status` to communicate between signal handlers and main loop."
+
+#### 8. **Memory Management**
+> "We use a custom garbage collector that tracks all allocations in a linked list. Each command gets temporary allocations that are freed with `gc_clear()`. On exit, everything is freed with `gc_cleanup()`. This prevents leaks even when errors occur."
+
+#### 9. **Error Handling**
+> "Every system call is checked. Parser errors show syntax error messages. Execution errors show appropriate messages (command not found, permission denied, etc.) and set correct exit codes (127, 126, etc.)."
+
+#### 10. **Testing Approach**
+> "Test with:
+> - Simple commands: `ls`, `pwd`
+> - Pipes: `ls | grep txt`
+> - Redirections: `echo test > file`
+> - Variables: `echo $USER $PWD`
+> - Quotes: `echo '$USER'` vs `echo "$USER"`
+> - Signals: Ctrl+C, Ctrl+D
+> - Edge cases: Empty input, only spaces, syntax errors"
+
+---
+
+### Common Questions & Answers
+
+**Q: Why use a garbage collector instead of manual free?**
+> "It simplifies memory management, especially in error cases. When a command fails mid-execution, we don't need to manually track and free every allocation. The GC ensures everything is cleaned up."
+
+**Q: How do you handle quote parsing?**
+> "We store segments with types: `SEG_SING` (single quote), `SEG_DOU` (double quote), `SEG_NO` (no quote). During expansion, we only expand variables in `SEG_DOU` and `SEG_NO` segments."
+
+**Q: Why are some built-ins executed in parent?**
+> "`cd`, `export`, `unset`, and `exit` modify the shell's state (working directory, environment, exit status). If we fork, changes would only affect the child process, not the shell itself."
+
+**Q: How do you prevent file descriptor leaks in pipelines?**
+> "The garbage collector tracks file descriptors. After creating pipes and forking, the parent closes all pipe ends. Children close unused ends. On command completion, `gc_clear()` closes any remaining tracked FDs."
+
+**Q: What happens with `$?` in a pipeline?**
+> "`$?` stores the exit status of the last command in the pipeline. For `cmd1 | cmd2 | cmd3`, it's the exit status of `cmd3`."
+
+**Q: How do you handle heredocs with expansion?**
+> "If the delimiter has quotes (`<< 'EOF'`), we don't expand variables. Otherwise, we expand `$VAR` to its value while reading heredoc content. The content is stored in memory until execution."
+
+---
+
+### Demo Script
 
 ```bash
-# Output redirection
-minishell> echo "hello" > file.txt
-minishell> ls -l > output.txt
+# Basic commands
+$ ./minishell
+minishell$ pwd
+minishell$ echo Hello World
+minishell$ ls -la
 
-# Input redirection
-minishell> cat < file.txt
-minishell> wc -l < file.txt
+# Variable expansion
+minishell$ echo $USER
+minishell$ echo "$USER works in $PWD"
+minishell$ echo '$USER'  # No expansion
 
-# Append redirection
-minishell> echo "world" >> file.txt
+# Pipes
+minishell$ ls | grep Makefile
+minishell$ cat Makefile | head -5 | wc -l
+
+# Redirections
+minishell$ echo "test" > out.txt
+minishell$ cat < out.txt
+minishell$ echo "more" >> out.txt
 
 # Heredoc
-minishell> cat << EOF
-> line 1
-> line 2
-> EOF
-```
-
-### Pipes
-
-```bash
-# Simple pipe
-minishell> ls | grep txt
-
-# Multiple pipes
-minishell> ls -l | grep txt | wc -l
-minishell> cat file.txt | grep hello | sort | uniq
-```
-
-### Environment Variables
-
-```bash
-# Display environment variables
-minishell> env
-
-# Export new variable
-minishell> export MY_VAR=hello
-minishell> echo $MY_VAR
-
-# Use variables in commands
-minishell> echo "User: $USER, Home: $HOME"
-
-# Check exit status
-minishell> ls
-minishell> echo $?        # Should print 0
-minishell> ls /nonexist
-minishell> echo $?        # Should print error code
-```
-
-### Quotes
-
-```bash
-# Single quotes (literal)
-minishell> echo 'Hello $USER'      # Output: Hello $USER
-
-# Double quotes (expand variables)
-minishell> echo "Hello $USER"      # Output: Hello klejdi
-
-# Mixed quotes
-minishell> echo "It's working: $PWD"
-```
-
-### Exit
-
-```bash
-# Exit with status 0
-minishell> exit
-
-# Exit with custom status
-minishell> exit 42
-```
-
----
-
-## 🏗️ Architecture
-
-Minishell follows a modular architecture with clear separation between parsing and execution:
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                     USER INPUT                          │
-│                 "ls -l | grep txt"                      │
-└────────────────────┬────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────┐
-│                  TOKENIZATION                           │
-│  Split input into tokens: ["ls", "-l", "|", "grep"]   │
-└────────────────────┬────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────┐
-│               SYNTAX VALIDATION                         │
-│  Check for syntax errors: pipes, redirections, quotes  │
-└────────────────────┬────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────┐
-│              COMMAND BUILDING                           │
-│  Create command structures with args and redirections  │
-└────────────────────┬────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────┐
-│          ENVIRONMENT EXPANSION                          │
-│  Replace $VAR with values, handle $? for exit status   │
-└────────────────────┬────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────┐
-│                   EXECUTION                             │
-│  Fork/exec for external commands, direct call built-ins│
-└─────────────────────────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────┐
-│               MEMORY CLEANUP                            │
-│  Garbage collector frees all allocated memory          │
-└─────────────────────────────────────────────────────────┘
-```
-
----
-
-## 🔧 Built-in Commands
-
-### `echo [-n] [string ...]`
-Prints arguments to standard output
-- `-n`: Don't print trailing newline
-```bash
-minishell> echo Hello World
-Hello World
-minishell> echo -n "No newline"
-No newline minishell>
-```
-
-### `cd [directory]`
-Changes the current working directory
-- No arguments: goes to HOME
-- Updates PWD and OLDPWD environment variables
-```bash
-minishell> cd /tmp
-minishell> cd ..
-minishell> cd
-```
-
-### `pwd`
-Prints the current working directory
-```bash
-minishell> pwd
-/Users/klejdi/minishell
-```
-
-### `export [name[=value] ...]`
-Sets or displays environment variables
-```bash
-minishell> export MY_VAR=hello
-minishell> export              # Display all exported variables
-```
-
-### `unset [name ...]`
-Removes environment variables
-```bash
-minishell> unset MY_VAR
-```
-
-### `env`
-Displays all environment variables
-```bash
-minishell> env
-USER=klejdi
-HOME=/Users/klejdi
-PATH=/usr/bin:/bin
-...
-```
-
-### `exit [n]`
-Exits the shell with optional exit code
-```bash
-minishell> exit
-minishell> exit 42
-```
-
----
-
-## 🔍 How It Works
-
-### 1. Startup Phase
-
-When you launch minishell:
-
-1. **Initialization**
-   - Sets up global shell state (`g_shell`)
-   - Detects if running in interactive mode
-   - Initializes signal handlers
-
-2. **Environment Setup**
-   - Copies environment variables from parent process
-   - Creates linked list of environment variables
-   - Increments SHLVL (shell level)
-
-3. **Signal Configuration**
-   - `SIGINT` (Ctrl+C): Custom handler for new prompt
-   - `SIGQUIT` (Ctrl+\): Ignored in interactive mode
-
-### 2. Main Loop
-
-The shell continuously:
-
-```c
-while (running)
-{
-    1. Display prompt: "minishell> "
-    2. Read input with readline()
-    3. Check for EOF (Ctrl+D)
-    4. Add to history
-    5. Parse input → tokens → commands
-    6. Execute commands
-    7. Clean up memory
-    8. Update exit status
-}
-```
-
-### 3. Parsing Pipeline
-
-#### Step 1: Tokenization
-Splits input into tokens based on:
-- Whitespace (word boundaries)
-- Special characters: `|`, `<`, `>`, `<<`, `>>`
-- Quotes: `'` and `"`
-
-Example:
-```
-Input:  echo "hello world" | grep hello > out.txt
-Tokens: ["echo", "hello world", "|", "grep", "hello", ">", "out.txt"]
-```
-
-#### Step 2: Syntax Validation
-Checks for errors:
-- Empty pipes: `| |`
-- Leading/trailing pipes: `| cmd` or `cmd |`
-- Missing redirection targets: `> ` or `< `
-- Unclosed quotes: `"hello`
-
-#### Step 3: Command Building
-Creates command structures:
-```c
-typedef struct s_command
-{
-    char    **args;          // Command and arguments
-    t_file  *redir_list;     // Redirections
-    struct  s_command *next; // Next command in pipeline
-}   t_command;
-```
-
-#### Step 4: Environment Expansion
-Replaces variables with values:
-- `$USER` → username
-- `$HOME` → home directory
-- `$?` → last exit status
-- `$PWD` → current directory
-
-Rules:
-- Single quotes: NO expansion (`'$USER'` stays `$USER`)
-- Double quotes: YES expansion (`"$USER"` becomes `klejdi`)
-- Unquoted: YES expansion (`$USER` becomes `klejdi`)
-
-### 4. Execution Pipeline
-
-#### Single Command Execution
-
-```
-1. Check if built-in → execute directly in parent
-2. Otherwise:
-   a. Fork new process
-   b. Setup redirections
-   c. Find executable path
-   d. execve() to replace process
-   e. Parent waits for child
-```
-
-#### Pipeline Execution
-
-For `cmd1 | cmd2 | cmd3`:
-
-```
-1. Create pipes: pipe1[2], pipe2[2]
-2. Fork child for cmd1:
-   - stdout → pipe1[write]
-   - Execute cmd1
-3. Fork child for cmd2:
-   - stdin  → pipe1[read]
-   - stdout → pipe2[write]
-   - Execute cmd2
-4. Fork child for cmd3:
-   - stdin  → pipe2[read]
-   - Execute cmd3
-5. Parent closes all pipes and waits for all children
-6. Return last command's exit status
-```
-
-#### Redirection Handling
-
-- **Input (`<`)**: `open(file, O_RDONLY)` → `dup2(fd, STDIN)`
-- **Output (`>`)**: `open(file, O_WRONLY | O_CREAT | O_TRUNC)` → `dup2(fd, STDOUT)`
-- **Append (`>>`)**: `open(file, O_WRONLY | O_CREAT | O_APPEND)` → `dup2(fd, STDOUT)`
-- **Heredoc (`<<`)**: Create temp file, read until delimiter, `dup2(fd, STDIN)`
-
-### 5. Memory Management
-
-Custom **Garbage Collector** system:
-
-```c
-void *gc_malloc(size_t size)
-{
-    1. Allocate memory with malloc()
-    2. Add pointer to global tracking list
-    3. Return pointer to user
-}
-
-void gc_free_all(void)
-{
-    1. Iterate through tracking list
-    2. Free each pointer
-    3. Free list nodes
-    4. Reset list for next command
-}
-```
-
-Benefits:
-- Centralized memory management
-- Prevents memory leaks
-- Single cleanup point after each command
-
-### 6. Signal Handling
-
-#### Ctrl+C (SIGINT)
-```c
-void handle_sig_int(int sig)
-{
-    g_sigint_status = 130;      // Set exit status
-    write(STDOUT_FILENO, "\n", 1);
-    rl_on_new_line();           // Tell readline we're on new line
-    rl_replace_line("", 0);     // Clear input buffer
-    rl_redisplay();             // Show fresh prompt
-}
-```
-
-#### Ctrl+D (EOF)
-- readline() returns NULL
-- Main loop detects and prints "exit"
-- Shell exits gracefully
-
-#### Ctrl+\ (SIGQUIT)
-- Ignored in interactive mode
-- Handled by child processes during execution
-
----
-
-## 📁 Project Structure
-
-```
-MinishellMergingPhase/
-│
-├── README.md                      # This file
-├── Makefile                       # Build configuration
-├── main.c                         # Entry point, main loop
-├── globals.c                      # Global variables
-│
-├── include/                       # Header files
-│   ├── minishell.h               # Main structures and constants
-│   ├── parser.h                  # Parsing functions
-│   ├── executor.h                # Execution functions
-│   ├── builtins.h                # Built-in commands
-│   ├── garbage_collector.h       # Memory management
-│   └── libft/                    # Custom C library
-│       ├── libft.h
-│       ├── ft_*.c
-│       └── Makefile
-│
-├── src/
-│   ├── parsing/
-│   │   ├── lexing/               # Tokenization
-│   │   │   ├── tokenize.c        # Main tokenizer
-│   │   │   ├── tokenize_helper.c # Token creation helpers
-│   │   │   ├── token_check.c     # Syntax validation
-│   │   │   ├── token_utils.c     # Token utilities
-│   │   │   └── init.c            # Parser initialization
-│   │   │
-│   │   └── command/              # Command building
-│   │       ├── token_to_cmd.c    # Convert tokens to commands
-│   │       ├── token_to_cmd_helper.c
-│   │       ├── find_token.c      # Token search utilities
-│   │       ├── add_env.c         # Environment handling
-│   │       ├── expand_env.c      # Variable expansion
-│   │       ├── cmdlst_filelst.c  # Command/file list management
-│   │       ├── field_split.c     # Field splitting after expansion
-│   │       ├── heredoc_utils.c   # Heredoc utilities
-│   │       └── read_heredoc.c    # Heredoc implementation
-│   │
-│   └── execution/
-│       └── executor_part/
-│           ├── exec_basics.c           # Main execution logic
-│           ├── exec_basics1.c          # Execution helpers
-│           ├── exec_builtins.c         # Built-in: cd, export, unset
-│           ├── exec_builtins1.c        # Built-in: env, exit
-│           ├── exec_builtins2.c        # Built-in helpers
-│           ├── exec_builtins3.c        # Built-in: pwd
-│           ├── exec_echo.c             # Built-in: echo
-│           ├── exec_external_handler.c # External command execution
-│           ├── exec_external_helpers.c # External command helpers
-│           ├── exec_path.c             # PATH resolution
-│           ├── exec_error.c            # Error handling
-│           ├── exec_args_helpers.c     # Argument processing
-│           ├── exec_pipeline_helpers.c # Pipeline execution
-│           ├── exec_redir_helpers.c    # Redirection helpers
-│           ├── exec_redir_attached.c   # Attached redirections (>file)
-│           ├── exec_redir_separated.c  # Separated redirections (> file)
-│           ├── exec_redir_heredoc.c    # Heredoc redirection
-│           ├── exec_redir_infile.c     # Input redirection
-│           ├── exec_redir_outfile.c    # Output redirection
-│           ├── exec_redirections.c     # Main redirection handler
-│           ├── exec_redirections1.c    # Redirection utilities
-│           ├── exec_utility_to_run.c   # Command utility functions
-│           ├── signals.c               # Signal handlers
-│           └── init_shell.c            # Shell initialization
-│
-└── Garbage_Collector/            # Memory management system
-    ├── garbage_collector.c       # Main GC functions
-    ├── garbage_collector1.c      # GC helpers
-    ├── garbage_collector_utils.c # GC utilities
-    ├── garbage_collector_utils1.c
-    └── garbage_collector_parser.c # Parser-specific GC
-```
-
----
-
-## 🧪 Testing
-
-### Manual Testing
-
-```bash
-# Build and run
-make && ./minishell
-
-# Test basic commands
-minishell> echo hello
-minishell> ls -la
-minishell> pwd
-
-# Test pipes
-minishell> ls | grep mini
-minishell> cat file.txt | grep pattern | wc -l
-
-# Test redirections
-minishell> echo test > file.txt
-minishell> cat < file.txt
-minishell> echo append >> file.txt
-
-# Test heredoc
-minishell> cat << EOF
-> line 1
-> line 2
+minishell$ cat << EOF
+> Line 1
+> Line 2
 > EOF
 
-# Test environment
-minishell> export TEST=hello
-minishell> echo $TEST
-minishell> unset TEST
+# Built-ins
+minishell$ export VAR=value
+minishell$ echo $VAR
+minishell$ cd /tmp
+minishell$ pwd
+minishell$ unset VAR
 
-# Test quotes
-minishell> echo "hello $USER"
-minishell> echo 'hello $USER'
-
-# Test signals
-minishell> cat
-^C                    # Press Ctrl+C (should show new prompt)
-minishell> cat
-^D                    # Press Ctrl+D (should exit cat)
-minishell> ^D         # Press Ctrl+D (should exit shell)
+# Signals
+minishell$ cat  # Press Ctrl+C (should return to prompt)
+minishell$ exit
 ```
 
-### Memory Leak Testing
+---
+
+### File Structure Summary
+
+**Core execution flow:**
+1. `main/main.c` → Entry point
+2. `main/main_loop.c` → Read-eval loop
+3. `main/input_processing.c` → Parse and execute
+4. `src/parsing/lexing/tokenize.c` → Tokenization
+5. `src/parsing/command/token_to_cmd.c` → Command building
+6. `main/single_cmd.c` / `main/pipeline.c` → Execution
+
+**Key utilities:**
+- `Garbage_Collector/` - Memory management
+- `src/execution/executor_part/signals.c` - Signal handling
+- `src/execution/executor_part/exec_builtins*.c` - Built-in commands
+- `src/parsing/command/expand_env.c` - Variable expansion
+
+---
+
+## Quick Reference
+
+### Build
 
 ```bash
-# Test with valgrind (Linux)
-valgrind --leak-check=full --show-leak-kinds=all ./minishell
-
-# Test with leaks (macOS)
-leaks -atExit -- ./minishell
+make        # Compile
+make clean  # Remove objects
+make fclean # Full clean
+make re     # Recompile
 ```
 
-### Comparison with Bash
+### Run
 
 ```bash
-# Test command and compare with bash
-bash -c "echo hello | cat | cat"
-./minishell
-minishell> echo hello | cat | cat
-
-# Compare exit codes
-bash -c "ls /nonexist; echo $?"
-./minishell
-minishell> ls /nonexist
-minishell> echo $?
+./minishell                    # Interactive mode
+echo "ls" | ./minishell        # Non-interactive
 ```
 
----
+### Exit Codes
 
-## 🔬 Technical Details
-
-### Key Structures
-
-```c
-// Global shell state
-typedef struct s_shell
-{
-    t_env_var   *env;           // Environment variables
-    int         last_status;    // Last command exit status
-    int         is_interactive; // Interactive mode flag
-}   t_shell;
-
-// Command structure
-typedef struct s_command
-{
-    char            **args;         // Command and arguments
-    t_file          *redir_list;    // List of redirections
-    struct s_command *next;         // Next command in pipeline
-}   t_command;
-
-// Token structure
-typedef struct s_token
-{
-    char            *value;         // Token value
-    t_token_type    type;          // Token type
-    struct s_token  *next;         // Next token
-}   t_token;
-
-// Environment variable
-typedef struct s_env_var
-{
-    char            *key;           // Variable name
-    char            *value;         // Variable value
-    struct s_env_var *next;        // Next variable
-}   t_env_var;
-```
-
-### Exit Status Codes
-
-| Code | Meaning |
-|------|---------|
-| 0    | Success |
-| 1    | General error |
-| 2    | Syntax error |
-| 126  | Command not executable |
-| 127  | Command not found |
-| 130  | Terminated by Ctrl+C (SIGINT) |
-| 131  | Terminated by Ctrl+\ (SIGQUIT) |
-
-### Compilation Flags
-
-```makefile
-CFLAGS = -Wall -Wextra -Werror
-READLINE_FLAGS = -lreadline
-```
-
-### Makefile Targets
-
-```bash
-make            # Build minishell
-make clean      # Remove object files
-make fclean     # Remove object files and executable
-make re         # Rebuild from scratch
-make debug      # Build with -g flag
-make sanitize   # Build with address sanitizer
-```
+- `0` - Success
+- `1` - General error
+- `126` - Permission denied
+- `127` - Command not found
+- `130` - Interrupted by Ctrl+C
 
 ---
 
-## 📚 Resources
+## Summary
 
-### Official Documentation
-- [Bash Reference Manual](https://www.gnu.org/software/bash/manual/)
-- [POSIX Shell Specification](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html)
-- [Readline Library](https://tiswww.case.edu/php/chet/readline/rltop.html)
+Minishell demonstrates understanding of:
+- **Process management** (fork, exec, wait, pipes)
+- **File descriptors** and redirections
+- **Signal handling** in Unix
+- **Memory management** with custom allocator
+- **Parsing techniques** (lexing, tokenizing)
+- **Shell behavior** mimicking bash
 
-### System Calls Used
-- `fork()` - Create new process
-- `execve()` - Execute program
-- `wait()` / `waitpid()` - Wait for child process
-- `pipe()` - Create pipe for IPC
-- `dup2()` - Duplicate file descriptor
-- `open()` / `close()` - File operations
-- `signal()` - Set signal handler
-- `getcwd()` - Get current directory
-- `chdir()` - Change directory
-- `getenv()` / `setenv()` - Environment variables
-
-### Readline Functions
-- `readline()` - Read line from terminal
-- `add_history()` - Add line to history
-- `rl_on_new_line()` - Signal readline new line
-- `rl_replace_line()` - Replace current line
-- `rl_redisplay()` - Redisplay prompt
+The project is structured in clear layers: parsing → execution → cleanup, with proper error handling and memory management throughout.
 
 ---
 
-## 🎯 Key Features Explained
+## License
 
-### Quote Handling
-
-```bash
-# Single quotes - Literal (no expansion)
-minishell> echo '$USER is $HOME'
-$USER is $HOME
-
-# Double quotes - Expansion enabled
-minishell> echo "$USER is $HOME"
-klejdi is /Users/klejdi
-
-# No quotes - Expansion enabled
-minishell> echo $USER is $HOME
-klejdi is /Users/klejdi
-```
-
-### SHLVL Tracking
-
-```bash
-# In bash (SHLVL=1)
-bash$ echo $SHLVL
-1
-bash$ ./minishell
-
-# In minishell (SHLVL=2)
-minishell> echo $SHLVL
-2
-minishell> ./minishell
-
-# Nested minishell (SHLVL=3)
-minishell> echo $SHLVL
-3
-```
-
-### Heredoc Expansion
-
-```bash
-# Unquoted delimiter - Variables expanded
-minishell> cat << EOF
-> Hello $USER
-> EOF
-Hello klejdi
-
-# Quoted delimiter - Literal text
-minishell> cat << 'EOF'
-> Hello $USER
-> EOF
-Hello $USER
-```
-
-### Pipeline Execution
-
-```bash
-# Simple pipeline
-minishell> echo hello | cat
-hello
-
-# Multiple pipes
-minishell> ls -l | grep txt | wc -l
-3
-
-# Complex pipeline with redirections
-minishell> cat file.txt | grep pattern | sort > output.txt
-```
-
----
-
-## 👥 Contributors
-
-- **Klejdi Skenderaj** - [@kskenderaj](https://github.com/kskenderaj)
-
----
-
-## 📄 License
-
-This project is part of the 42 School curriculum and follows the school's policies on code sharing and collaboration.
-
----
-
-## 🎓 Learning Outcomes
-
-Building this minishell teaches:
-
-✅ **Process Management**
-- Creating processes with `fork()`
-- Replacing processes with `execve()`
-- Managing child processes with `wait()`
-
-✅ **Inter-Process Communication**
-- Pipes for data flow between processes
-- File descriptor manipulation
-- I/O redirection
-
-✅ **Signal Handling**
-- Catching and handling signals
-- Different behavior for parent/child processes
-- Integration with readline library
-
-✅ **Memory Management**
-- Dynamic memory allocation
-- Preventing memory leaks
-- Custom garbage collector implementation
-
-✅ **String Parsing**
-- Tokenization algorithms
-- Quote handling (single, double, nested)
-- State machine for parsing
-
-✅ **Unix System Programming**
-- Environment variables
-- File operations
-- Error handling
-- Exit status codes
-
-✅ **Software Architecture**
-- Modular design
-- Separation of concerns
-- Clean code practices
-
----
-
-## 🎉 Acknowledgments
-
-Special thanks to:
-- The 42 School community
-- Bash developers for the reference implementation
-- The GNU Readline library maintainers
-
----
-
-## 📞 Support
-
-For questions or issues:
-- Open an issue on GitHub
-- Contact via 42 intra
-
----
-
-**Happy Shelling! 🐚**
-
----
-
-*This project was developed as part of the 42 curriculum - November 2025*
+This project is part of the 42 school curriculum.
